@@ -62,28 +62,43 @@ export async function railMatch(env: Env, pointsIn: unknown, profile = 'all_trac
 
 export type RoadCosting = 'auto' | 'bus' | 'pedestrian';
 
-/** Road / bus / walking / ferry routing via Valhalla (FOSSGIS server, max 1 rps, enforced in upstream.ts). */
+/** The FOSSGIS Valhalla server accepts at most 10 locations per request (seen live 2026-12-12). */
+export const VALHALLA_MAX_LOCATIONS = 10;
+
+/**
+ * Road / bus / walking / ferry routing via Valhalla (FOSSGIS server, max 1 rps, enforced in upstream.ts).
+ * More than 10 points are split into consecutive requests that share their end/start point, and the
+ * shapes and distances are joined.
+ */
 export async function roadRoute(env: Env, pointsIn: unknown, costing: RoadCosting = 'auto', preferFerry = false): Promise<RouteResult> {
   const points = checkPoints(pointsIn);
+  if (points.length > 40) throw new HttpError(400, 'at most 40 points for road routing');
   if (!['auto', 'bus', 'pedestrian'].includes(costing)) throw new HttpError(400, 'invalid costing');
-  const body = {
-    locations: points.map(([lon, lat], i) => ({ lat, lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through' })),
-    costing,
-    costing_options: preferFerry ? { [costing]: { use_ferry: 1 } } : undefined,
-    directions_type: 'none',
-    units: 'kilometers',
-  };
-  const r = await cachedFetch(env, 'valhalla', `${VALHALLA(env)}/route`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
-  if (r.status >= 400) throw new HttpError(502, `Valhalla error ${r.status}: ${safeMessage(r.body)}`);
-  const j = JSON.parse(r.body);
+  const chunks: LngLat[][] = [];
+  for (let i = 0; i < points.length - 1; i += VALHALLA_MAX_LOCATIONS - 1) chunks.push(points.slice(i, i + VALHALLA_MAX_LOCATIONS));
   const coords: LngLat[] = [];
-  for (const leg of j.trip?.legs ?? []) {
-    const pts = decodePolyline(leg.shape, 6);
-    coords.push(...(coords.length ? pts.slice(1) : pts));
+  let engine = 0, cached = true;
+  for (const chunk of chunks) {
+    const body = {
+      locations: chunk.map(([lon, lat], i) => ({ lat, lon, type: i === 0 || i === chunk.length - 1 ? 'break' : 'through' })),
+      costing,
+      costing_options: preferFerry ? { [costing]: { use_ferry: 1 } } : undefined,
+      directions_type: 'none',
+      units: 'kilometers',
+    };
+    const r = await cachedFetch(env, 'valhalla', `${VALHALLA(env)}/route`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+    if (r.status >= 400) throw new HttpError(502, `Valhalla error ${r.status}: ${safeMessage(r.body)}`);
+    const j = JSON.parse(r.body);
+    for (const leg of j.trip?.legs ?? []) {
+      const pts = decodePolyline(leg.shape, 6);
+      coords.push(...(coords.length ? pts.slice(1) : pts));
+    }
+    engine += (j.trip?.summary?.length ?? 0) * 1000;
+    cached = cached && r.cached;
   }
   if (coords.length < 2) throw new HttpError(502, 'Valhalla returned no shape');
   const geometry = { type: 'LineString' as const, coordinates: coords };
-  return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: (j.trip?.summary?.length ?? 0) * 1000, engine: 'valhalla', cached: r.cached };
+  return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: engine, engine: 'valhalla', cached };
 }
 
 export async function transitPlan(env: Env, params: URLSearchParams) {

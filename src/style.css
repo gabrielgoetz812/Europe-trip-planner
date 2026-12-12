@@ -49,7 +49,13 @@ body.collapsed #sidebar { display: none; }
 #panel { flex: 1; overflow-y: auto; padding: 12px; -webkit-overflow-scrolling: touch; }
 
 /* ---------- Toolbar ---------- */
-#toolbar { position: absolute; top: 10px; left: calc(var(--side-w) + 10px); z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; }
+#placesearch { position: absolute; top: 10px; left: calc(var(--side-w) + 10px); width: min(420px, calc(100% - var(--side-w) - 80px)); z-index: 7; }
+#placesearch input { box-shadow: 0 1px 4px #0003; border-radius: 8px; }
+#placesearch .place-row { display: flex; gap: 4px; } #placesearch .place-row button { box-shadow: 0 1px 4px #0003; }
+#placesearch ul.suggest li { border-bottom: 1px solid var(--line); }
+body.collapsed #placesearch { left: 64px; }
+.place-popup { display: flex; flex-direction: column; gap: 6px; font-size: .9rem; }
+#toolbar { position: absolute; top: 62px; left: calc(var(--side-w) + 10px); z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; }
 body.collapsed #toolbar { left: 64px; }
 #toolbar > button, .tool-group { box-shadow: 0 1px 4px #0003; background: #fff; border-radius: 8px; }
 #toolbar button.on { background: var(--accent); color: #fff; }
@@ -150,6 +156,7 @@ table.conflict { border-collapse: collapse; width: 100%; font-size: .9rem; } tab
   #sheet-handle span { width: 44px; height: 5px; border-radius: 3px; background: #c9c4d2; }
   #sidebar header { overflow-x: auto; } #tabs { flex-wrap: nowrap; } #tabs button { min-height: var(--tap); flex: none; }
   #collapse, #expand { display: none; }
+  #placesearch { left: 10px; width: calc(100% - 70px); }
   #toolbar { left: 10px; right: 60px; } #toolbar button span { display: none; } #toolbar > button { min-width: var(--tap); padding: 0; }
   #drawbar { left: 50%; bottom: calc(128px + env(safe-area-inset-bottom)); flex-wrap: wrap; justify-content: center; }
   #toast { bottom: calc(130px + env(safe-area-inset-bottom)); }

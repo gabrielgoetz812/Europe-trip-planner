@@ -45,7 +45,8 @@ export async function snap(mode: Mode, points: LngLat[], original: LineString | 
   const t = target ?? (mode === 'train' ? 'rail' : 'road');
   if (t === 'rail') return fromRoute(mode, await api.railRoute(thin(points, 50)), 'rail_routed', original);
   const costing = mode === 'bus' ? 'bus' : mode === 'walk' ? 'pedestrian' : 'auto';
-  const r = await api.roadRoute(thin(points, 20), costing, mode === 'ferry');
+  // 19 points = two Valhalla requests of 10 (the server splits longer lists).
+  const r = await api.roadRoute(thin(points, 19), costing, mode === 'ferry');
   return fromRoute(mode, r, mode === 'ferry' ? 'ferry_routed' : 'road_routed', original);
 }
 
@@ -53,7 +54,7 @@ export async function snap(mode: Mode, points: LngLat[], original: LineString | 
 export async function snapLeg(leg: Leg, target: 'rail' | 'road') {
   const pts = leg.geometry.coordinates;
   // Use the drawn vertices as via points, thinned so the router sees the intended path.
-  const d = await snap(leg.mode, thin(pts, target === 'rail' ? 50 : 20), leg.original_geometry ?? leg.geometry, target);
+  const d = await snap(leg.mode, thin(pts, target === 'rail' ? 50 : 19), leg.original_geometry ?? leg.geometry, target);
   return store.update<Leg>('legs', leg.id, {
     geometry: d.geometry, original_geometry: d.original_geometry, method: d.method, source: d.source, engine_distance_m: d.engine_distance_m,
   }, leg.version);
@@ -108,7 +109,7 @@ export async function draftFromMotis(leg: any): Promise<LegDraft & { fields: Par
         return { ...fromRoute(mode, await api.railMatch(geom.coordinates), 'rail_routed', geom), fields };
       }
     }
-    if (mode === 'bus') return { ...fromRoute(mode, await api.roadRoute(thin(stops, 20), 'bus'), 'road_routed', geom), fields };
+    if (mode === 'bus') return { ...fromRoute(mode, await api.roadRoute(thin(stops, 19), 'bus'), 'road_routed', geom), fields };
     if (mode === 'ferry') return { ...base, method: 'straight_line', fields };
   } catch (e) {
     return { ...base, method: 'straight_line', fields, warning: `Timetable shape is stop-to-stop and re-routing failed (${(e as Error).message}).` };

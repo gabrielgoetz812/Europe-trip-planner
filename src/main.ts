@@ -4,6 +4,7 @@ import { initMap, renderData, getMap, startDrawing, stopDrawing, undoPoint, meas
 import { itinerary, markersPanel, layersPanel, schengenPanel, exportPanel, creditsPanel, finishDrawnLeg, setCountryIndex, setFeatures, features } from './ui/panels';
 import { searchPanel } from './ui/search';
 import { calendarPanel } from './ui/calendar';
+import { mountPlaceSearch } from './ui/placesearch';
 import { editLeg, editMarker, resolveConflict, nearestMarkerName } from './ui/editors';
 import { toast, h, ago, who } from './ui/dom';
 import { snapLeg } from './legs';
@@ -161,6 +162,7 @@ async function main() {
     if ((me as any).features) setFeatures((me as any).features);
   } catch { /* offline */ }
   await mapReady;
+  if (getMap()) mountPlaceSearch($('#placesearch'));
   setOverlayAllowed((k) => !((OVERLAYS[k] as any).needs === 'orm' && !features.orm));
   if (getMap()) restoreOverlays((k) => !((OVERLAYS[k] as any).needs === 'orm' && !features.orm));
   onOverlayError((k) => toast(`${OVERLAYS[k].label} is not loading right now, so it was switched off.`, undefined, true));
