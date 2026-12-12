@@ -6,7 +6,7 @@ import { searchPanel } from './ui/search';
 import { calendarPanel } from './ui/calendar';
 import { mountPlaceSearch } from './ui/placesearch';
 import { editLeg, editMarker, resolveConflict, nearestMarkerName } from './ui/editors';
-import { toast, h, ago, who } from './ui/dom';
+import { toast, h, ago, who, modal } from './ui/dom';
 import { snapLeg } from './legs';
 import { buildCountryIndex } from './lib/countries';
 import { api } from './api';
@@ -40,7 +40,7 @@ function renderStatus() {
     latest ? h('span', { class: 'muted' }, `Last change: ${who(latest.updated_by)}, ${ago(latest.updated_at)}.`) : null,
     t ? null : h('span', null, 'Loading…')));
   const sel = store.selected;
-  ($('[data-tool=snap]') as HTMLButtonElement).disabled = !(sel?.kind === 'leg');
+  $('[data-tool=snap]').classList.toggle('ready', sel?.kind === 'leg');
 }
 
 function setTab(t: string) {
@@ -105,11 +105,22 @@ function initToolbar() {
       await editMarker({ lat: p[1], lng: p[0] });
     }
     if (t === 'snap') {
-      const leg = store.legs.find((l) => l.id === store.selected?.id);
-      if (!leg) return;
-      const target = leg.mode === 'train' ? 'rail' : 'road';
-      toast(`Snapping to ${target}…`);
-      try { await snapLeg(leg, target); toast(`Snapped to ${target}.`); } catch (err) { toast(`Snap failed: ${(err as Error).message}`, undefined, true); }
+      // Snap works on the selected leg; with none selected, the next leg tapped is snapped.
+      let leg = store.legs.find((l) => l.id === store.selected?.id);
+      if (!leg) {
+        if (!store.legs.length) return toast('Draw a leg first, then snap it to rail or road.');
+        b.classList.add('on');
+        toast('Tap the leg to snap (on the map or in the itinerary).');
+        if (window.innerWidth < 900) setSheet('peek');
+        const id = await new Promise<string | null>((resolve) => {
+          const off = store.subscribe(() => { if (store.selected?.kind === 'leg') { off(); resolve(store.selected.id); } });
+          document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { document.removeEventListener('keydown', esc); off(); resolve(null); } });
+        });
+        b.classList.remove('on');
+        leg = store.legs.find((l) => l.id === id);
+        if (!leg) return;
+      }
+      await snapWithChoice(leg);
     }
   });
   $('#draw-undo').addEventListener('click', () => undoPoint());
@@ -122,6 +133,16 @@ function initToolbar() {
     await finishDrawnLeg(mode, pts, { from: nearestMarkerName(pts[0]), to: nearestMarkerName(pts[pts.length - 1]) });
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && activeTool) endTool(); });
+}
+
+async function snapWithChoice(leg: Leg) {
+  if (leg.mode === 'flight') return toast('Flights are drawn as great-circle lines and are not snapped.');
+  const choice = await modal(`Snap ${leg.from_name || 'Start'} → ${leg.to_name || 'End'}`,
+    h('p', null, 'Follow the railway (OpenRailRouting) or the road network (Valhalla) through this leg’s points. The current line is kept and can be restored from Edit.'),
+    [{ label: 'Snap to rail', value: 'rail', primary: leg.mode === 'train' }, { label: 'Snap to road', value: 'road', primary: leg.mode !== 'train' }, { label: 'Cancel', value: 'cancel' }]);
+  if (choice !== 'rail' && choice !== 'road') return;
+  toast(`Snapping to ${choice}…`);
+  try { await snapLeg(leg, choice); toast(`Snapped to ${choice}.`); } catch (err) { toast(`Snap failed: ${(err as Error).message}. Kept the existing line.`, undefined, true); }
 }
 
 async function main() {

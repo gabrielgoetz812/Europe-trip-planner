@@ -59,6 +59,7 @@ body.collapsed #placesearch { left: 64px; }
 body.collapsed #toolbar { left: 64px; }
 #toolbar > button, .tool-group { box-shadow: 0 1px 4px #0003; background: #fff; border-radius: 8px; }
 #toolbar button.on { background: var(--accent); color: #fff; }
+#toolbar button.ready { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-2), 0 1px 4px #0003; }
 #toolbar button span { margin-left: 6px; }
 .tool-group { display: flex; }
 .tool-group select { width: auto; border-radius: 8px 0 0 8px; border-right: none; }
