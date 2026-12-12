@@ -6,7 +6,7 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "trip-planner"
 # Replace with the id printed by `wrangler d1 create trip-planner`. Not a secret.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "55affb2e-715e-4823-928e-363a723c52d2"
 migrations_dir = "migrations"
 
 # Non-secret config. Set ACCESS_TEAM_DOMAIN, ACCESS_AUD and CONTACT as
