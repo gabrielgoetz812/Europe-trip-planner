@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#3a2f5b" />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <title>Europe trip planner</title>
+</head>
+<body>
+  <div id="map" aria-label="Map"></div>
+
+  <div id="toolbar" role="toolbar" aria-label="Map tools">
+    <button data-tool="marker" title="Add marker">📍<span>Add marker</span></button>
+    <div class="tool-group">
+      <select id="draw-mode" aria-label="Mode for new leg">
+        <option value="train">Train</option><option value="bus">Bus</option><option value="ferry">Ferry</option>
+        <option value="walk">Walk</option><option value="drive">Drive</option><option value="flight">Flight</option>
+      </select>
+      <button data-tool="leg" title="Draw leg">✏️<span>Draw leg</span></button>
+    </div>
+    <button data-tool="snap" title="Snap the selected leg to rail or road" disabled>🧲<span>Snap</span></button>
+    <button data-tool="measure" title="Measure (not saved)">📏<span>Measure</span></button>
+  </div>
+
+  <div id="drawbar" hidden>
+    <span id="drawbar-text"></span>
+    <button id="draw-undo">Undo</button>
+    <button id="draw-done" class="primary">Done</button>
+    <button id="draw-cancel">Cancel</button>
+  </div>
+
+  <aside id="sidebar" data-sheet="half" aria-label="Planner">
+    <button id="sheet-handle" aria-label="Resize panel"><span></span></button>
+    <header>
+      <nav id="tabs" role="tablist">
+        <button role="tab" data-tab="itinerary">Itinerary</button>
+        <button role="tab" data-tab="markers">Markers</button>
+        <button role="tab" data-tab="search">Trains &amp; buses</button>
+        <button role="tab" data-tab="layers">Layers</button>
+        <button role="tab" data-tab="schengen">Schengen</button>
+        <button role="tab" data-tab="export">Export</button>
+        <button role="tab" data-tab="credits">Credits</button>
+      </nav>
+      <button id="collapse" title="Hide panel" aria-label="Hide panel">⟨</button>
+    </header>
+    <div id="status" class="small"></div>
+    <section id="panel" role="tabpanel"></section>
+  </aside>
+  <button id="expand" title="Show panel" aria-label="Show panel" hidden>⟩</button>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

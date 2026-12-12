@@ -1,0 +1,163 @@
+import type { Env } from './env';
+import { HttpError, userAgent } from './env';
+import { cachedFetch } from './upstream';
+import { decodePolyline, lineLengthM } from '../../src/lib/geo';
+import type { LngLat } from '../../src/lib/types';
+
+export interface RouteResult {
+  geometry: { type: 'LineString'; coordinates: LngLat[] };
+  distance_m: number;          // geodesic length of the returned geometry
+  engine_distance_m: number;   // routing engine's own summary distance
+  engine: 'openrailrouting' | 'valhalla';
+  cached: boolean;
+}
+
+const ORR = (env: Env) => (env.OPENRAILROUTING_URL ?? 'https://routing.openrailrouting.org').replace(/\/$/, '');
+const VALHALLA = (env: Env) => (env.VALHALLA_URL ?? 'https://valhalla1.openstreetmap.de').replace(/\/$/, '');
+
+function checkPoints(points: unknown): LngLat[] {
+  if (!Array.isArray(points) || points.length < 2 || points.length > 200) throw new HttpError(400, 'points must be 2–200 [lng, lat] pairs');
+  return points.map((p: any) => {
+    if (!Array.isArray(p) || !isFinite(p[0]) || !isFinite(p[1])) throw new HttpError(400, 'invalid point');
+    return [Number(p[0]), Number(p[1])] as LngLat;
+  });
+}
+
+function parseGraphHopper(body: string): { coords: LngLat[]; distance: number } {
+  const j = JSON.parse(body);
+  const path = j.paths?.[0];
+  if (!path?.points?.coordinates) throw new HttpError(502, j.message ?? 'OpenRailRouting returned no path');
+  return { coords: path.points.coordinates.map((c: number[]) => [c[0], c[1]]), distance: path.distance };
+}
+
+/** Profiles served by routing.openrailrouting.org (GET /info, verified 2026-12-12). */
+export const RAIL_PROFILES = ['all_tracks', 'all_tracks_1435', 'tgv_all', 'non_tgv', 'tramtrain'];
+
+/** Rail routing through the given points (GraphHopper-style /route). */
+export async function railRoute(env: Env, pointsIn: unknown, profile = 'all_tracks'): Promise<RouteResult> {
+  const points = checkPoints(pointsIn);
+  if (!RAIL_PROFILES.includes(profile)) throw new HttpError(400, 'invalid profile');
+  const qs = new URLSearchParams({ profile, points_encoded: 'false', instructions: 'false', calc_points: 'true' });
+  for (const [lng, lat] of points) qs.append('point', `${lat},${lng}`);
+  const r = await cachedFetch(env, 'openrailrouting', `${ORR(env)}/route?${qs}`);
+  if (r.status >= 400) throw new HttpError(502, `OpenRailRouting error ${r.status}: ${safeMessage(r.body)}`);
+  const { coords, distance } = parseGraphHopper(r.body);
+  const geometry = { type: 'LineString' as const, coordinates: coords };
+  return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: distance, engine: 'openrailrouting', cached: r.cached };
+}
+
+/** Map-match a rough line (e.g. stop-to-stop straight segments) onto the rail network (GraphHopper /match with GPX body). */
+export async function railMatch(env: Env, pointsIn: unknown, profile = 'all_tracks', accuracyM = 100): Promise<RouteResult> {
+  const points = checkPoints(pointsIn);
+  const gpx = `<?xml version="1.0"?><gpx version="1.1" creator="europe-trip-planner" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>` +
+    points.map(([lng, lat]) => `<trkpt lat="${lat}" lon="${lng}"/>`).join('') + `</trkseg></trk></gpx>`;
+  const acc = Math.min(100, Math.max(5, accuracyM)); // server accepts 5–100 m
+  const qs = new URLSearchParams({ profile, points_encoded: 'false', instructions: 'false', gps_accuracy: String(acc), type: 'json' });
+  const r = await cachedFetch(env, 'openrailrouting', `${ORR(env)}/match?${qs}`, { method: 'POST', body: gpx, headers: { 'content-type': 'application/gpx+xml' } });
+  if (r.status >= 400) throw new HttpError(502, `OpenRailRouting match error ${r.status}: ${safeMessage(r.body)}`);
+  const { coords, distance } = parseGraphHopper(r.body);
+  const geometry = { type: 'LineString' as const, coordinates: coords };
+  return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: distance, engine: 'openrailrouting', cached: r.cached };
+}
+
+export type RoadCosting = 'auto' | 'bus' | 'pedestrian';
+
+/** Road / bus / walking / ferry routing via Valhalla (FOSSGIS server, max 1 rps, enforced in upstream.ts). */
+export async function roadRoute(env: Env, pointsIn: unknown, costing: RoadCosting = 'auto', preferFerry = false): Promise<RouteResult> {
+  const points = checkPoints(pointsIn);
+  if (!['auto', 'bus', 'pedestrian'].includes(costing)) throw new HttpError(400, 'invalid costing');
+  const body = {
+    locations: points.map(([lon, lat], i) => ({ lat, lon, type: i === 0 || i === points.length - 1 ? 'break' : 'through' })),
+    costing,
+    costing_options: preferFerry ? { [costing]: { use_ferry: 1 } } : undefined,
+    directions_type: 'none',
+    units: 'kilometers',
+  };
+  const r = await cachedFetch(env, 'valhalla', `${VALHALLA(env)}/route`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  if (r.status >= 400) throw new HttpError(502, `Valhalla error ${r.status}: ${safeMessage(r.body)}`);
+  const j = JSON.parse(r.body);
+  const coords: LngLat[] = [];
+  for (const leg of j.trip?.legs ?? []) {
+    const pts = decodePolyline(leg.shape, 6);
+    coords.push(...(coords.length ? pts.slice(1) : pts));
+  }
+  if (coords.length < 2) throw new HttpError(502, 'Valhalla returned no shape');
+  const geometry = { type: 'LineString' as const, coordinates: coords };
+  return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: (j.trip?.summary?.length ?? 0) * 1000, engine: 'valhalla', cached: r.cached };
+}
+
+export async function transitPlan(env: Env, params: URLSearchParams) {
+  const base = (env.TRANSITOUS_URL ?? 'https://api.transitous.org').replace(/\/$/, '');
+  const path = env.TRANSITOUS_PLAN_PATH ?? '/api/v6/plan';
+  const allowed = ['fromPlace', 'toPlace', 'time', 'arriveBy', 'transitModes', 'maxTransfers', 'numItineraries', 'searchWindow', 'pageCursor', 'directModes', 'detailedTransfers'];
+  const qs = new URLSearchParams();
+  for (const k of allowed) { const v = params.get(k); if (v != null && v !== '') qs.set(k, v); }
+  if (!qs.get('fromPlace') || !qs.get('toPlace')) throw new HttpError(400, 'fromPlace and toPlace are required');
+  if (!qs.has('detailedTransfers')) qs.set('detailedTransfers', 'false');
+  // Timetables change; cache plans for 6 hours.
+  const r = await cachedFetch(env, 'transitous', `${base}${path}?${qs}`, {}, 6 * 3600);
+  return r;
+}
+
+/** Photon (komoot): used for search-as-you-type. Fair use, no stated limit; cached for 90 days. */
+export async function geocode(env: Env, q: string, lang = 'en') {
+  if (!q || q.length < 2 || q.length > 200) throw new HttpError(400, 'query must be 2–200 characters');
+  const base = (env.PHOTON_URL ?? 'https://photon.komoot.io').replace(/\/$/, '');
+  const qs = new URLSearchParams({ q, limit: '8', lang: ['en', 'de', 'fr', 'it'].includes(lang) ? lang : 'en', bbox: '-32,27,45,72' });
+  return cachedFetch(env, 'photon', `${base}/api/?${qs}`, {}, 60 * 60 * 24 * 90);
+}
+
+/**
+ * Nominatim: explicit searches only (never autocomplete), max 1 rps globally, cached.
+ * Policy: https://operations.osmfoundation.org/policies/nominatim/ — switch off with NOMINATIM_ENABLED=false.
+ */
+export async function nominatim(env: Env, q: string) {
+  if (env.NOMINATIM_ENABLED === 'false') throw new HttpError(503, 'Nominatim is switched off');
+  if (!q || q.length < 2 || q.length > 200) throw new HttpError(400, 'query must be 2–200 characters');
+  const base = (env.NOMINATIM_URL ?? 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
+  const qs = new URLSearchParams({ q, format: 'geojson', limit: '8', 'accept-language': 'en' });
+  return cachedFetch(env, 'nominatim', `${base}/search?${qs}`, {}, 60 * 60 * 24 * 90);
+}
+
+const ORM_STYLES = new Set(['standard', 'maxspeed', 'electrification']);
+
+async function proxyTile(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, cacheId: string, url: string): Promise<Response> {
+  const cacheKey = new Request(`https://tile-cache.invalid/${cacheId}`);
+  const cache = (caches as any).default as Cache | undefined;
+  const hit = await cache?.match(cacheKey);
+  if (hit) return hit;
+  const upstream = await fetch(url, { headers: { 'user-agent': userAgent(env) } });
+  // Stop on 429 and pass it on; never retry aggressively.
+  if (!upstream.ok) return new Response(null, { status: upstream.status, headers: { 'cache-control': 'no-store' } });
+  const res = new Response(upstream.body, { headers: { 'content-type': upstream.headers.get('content-type') ?? 'image/png', 'cache-control': 'public, max-age=604800' } });
+  if (cache) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  return res;
+}
+
+const tileOk = (z: number, x: number, y: number) => Number.isInteger(z) && z >= 0 && z <= 19 && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z;
+
+/**
+ * OpenRailwayMap raster tiles. Their policy requires apps to be public without registration,
+ * so this is off unless ORM_ENABLED=true (e.g. after the operators approve).
+ */
+export async function railTile(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, style: string, z: number, x: number, y: number): Promise<Response> {
+  if (env.ORM_ENABLED !== 'true') return new Response('OpenRailwayMap overlay disabled', { status: 403 });
+  if (!ORM_STYLES.has(style) || !tileOk(z, x, y)) return new Response('Bad tile', { status: 400 });
+  const base = (env.ORM_TILE_URL ?? 'https://tiles.openrailwaymap.org').replace(/\/$/, '');
+  return proxyTile(env, ctx, `orm/${style}/${z}/${x}/${y}`, `${base}/${style}/${z}/${x}/${y}.png`);
+}
+
+/** ÖPNVKarte (MeMoMaps) raster tiles, free with attribution; cached at the edge to keep load light. */
+export async function transportTile(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, z: number, x: number, y: number): Promise<Response> {
+  if (!tileOk(z, x, y) || z > 18) return new Response('Bad tile', { status: 400 });
+  const base = (env.OPNV_TILE_URL ?? 'https://tile.memomaps.de/tilegen').replace(/\/$/, '');
+  return proxyTile(env, ctx, `opnv/${z}/${x}/${y}`, `${base}/${z}/${x}/${y}.png`);
+}
+
+export function features(env: Env) {
+  return { orm: env.ORM_ENABLED === 'true', nominatim: env.NOMINATIM_ENABLED !== 'false', railProfiles: RAIL_PROFILES };
+}
+
+function safeMessage(body: string): string {
+  try { const j = JSON.parse(body); return String(j.message ?? j.error ?? j.status_message ?? '').slice(0, 200); } catch { return body.slice(0, 200); }
+}

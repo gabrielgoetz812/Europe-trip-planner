@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env*
+exports/
+*.gpx
+*.ics
+*-export.geojson
+*-export.csv
+trip-*.geojson
+trip-*.csv

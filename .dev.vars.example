@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local development (never commit .dev.vars)
+CONTACT=you@example.com
+ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
+ACCESS_AUD=
+# Local only: skip the Access JWT check and act as this email
+DEV_USER_EMAIL=dev@example.com
