@@ -22,7 +22,7 @@ export const OVERLAYS = {
   rail: { label: 'OpenRailwayMap: infrastructure', kind: 'raster' as const, tiles: ['/api/tiles/orm/standard/{z}/{x}/{y}.png'], attribution: ORM_ATTR, needs: 'orm' },
   maxspeed: { label: 'OpenRailwayMap: max speed', kind: 'raster' as const, tiles: ['/api/tiles/orm/maxspeed/{z}/{x}/{y}.png'], attribution: ORM_ATTR, needs: 'orm' },
   electrification: { label: 'OpenRailwayMap: electrification', kind: 'raster' as const, tiles: ['/api/tiles/orm/electrification/{z}/{x}/{y}.png'], attribution: ORM_ATTR, needs: 'orm' },
-  transport: { label: 'Public transport routes (ÖPNVKarte)', kind: 'raster' as const, tiles: ['/api/tiles/transport/{z}/{x}/{y}.png'], attribution: 'Karte <a href="https://memomaps.de/" target="_blank" rel="noopener">memomaps.de</a> CC-BY-SA, Kartendaten OpenStreetMap ODbL' },
+  transport: { label: 'Public transport routes (ÖPNVKarte)', kind: 'raster' as const, tiles: ['/api/tiles/transport/{z}/{x}/{y}.png'], attribution: 'Map <a href="https://memomaps.de/" target="_blank" rel="noopener">memomaps.de</a> CC-BY-SA, map data OpenStreetMap ODbL' },
 } as const;
 export type OverlayKey = keyof typeof OVERLAYS;
 

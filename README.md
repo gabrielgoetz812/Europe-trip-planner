@@ -64,7 +64,8 @@ In the Pages project, **Settings → Variables and Secrets** (Production), or wi
 
 ```sh
 npx wrangler pages secret put ACCESS_TEAM_DOMAIN   # e.g. yourteam.cloudflareaccess.com
-npx wrangler pages secret put ACCESS_AUD           # both AUD tags, comma-separated: <production>,<preview>
+npx wrangler pages secret put ACCESS_AUD_PROD      # AUD tag of the production Access app
+npx wrangler pages secret put ACCESS_AUD_PREVIEW   # AUD tag of the preview Access app (optional)
 npx wrangler pages secret put ALLOWED_EMAILS       # optional second check: a@x.com,b@y.com
 npx wrangler pages secret put CONTACT              # email or URL sent in User-Agent strings to the public APIs
 ```
@@ -102,9 +103,9 @@ Everything below is credited in the app's **Credits** tab and the map attributio
 | [OpenRailRouting](https://routing.openrailrouting.org/) (Geofabrik) | Rail routing | Public demo instance, "experimental use only". Called through the Worker, cached for 30 days, at most 1 request/s. |
 | [Valhalla on FOSSGIS](https://valhalla1.openstreetmap.de/) | Road, bus, ferry, walking routing | Max 1 request/s, no availability guarantee. Enforced globally in the Worker with a D1-backed request queue; cached; User-Agent with app name, version and `CONTACT`. |
 | [Transitous](https://transitous.org/) | Timetabled trips | Open source and non-commercial projects only; light load. Searches run only when Search is pressed; results cached 6 h; a daily cap of 500 `/plan` calls (their high-load threshold is ~720/day); User-Agent with contact; visible link to [transitous.org/sources](https://transitous.org/sources). **This repository must be public** for Transitous use. |
-| [Photon](https://photon.komoot.io/) | Search-as-you-type | Fair use. Debounced (400 ms, ≥3 characters), cached 90 days. |
+| [Photon](https://photon.komoot.io/) | Search-as-you-type | Fair use. Debounced (300 ms, ≥3 characters), cached 90 days. |
 | [Nominatim](https://nominatim.openstreetmap.org/) | Explicit search only (🔎 button) | [Policy](https://operations.osmfoundation.org/policies/nominatim/): max 1 request/s across all users, no autocomplete, cached, can be switched off with `NOMINATIM_ENABLED=false`. |
-| [ÖPNVKarte / MeMoMaps](https://memomaps.de/) | Public transport overlay | Free under CC-BY-SA / ODbL with the credit "Karte memomaps.de CC-BY-SA, Kartendaten Openstreetmap ODbL". Server capacity is not guaranteed; tiles are proxied with an edge cache. The layer switches itself off if tiles fail. |
+| [ÖPNVKarte / MeMoMaps](https://memomaps.de/) | Public transport overlay | Free under CC-BY-SA / ODbL with the credit "Map memomaps.de CC-BY-SA, map data OpenStreetMap ODbL". Server capacity is not guaranteed; tiles are proxied with an edge cache. The layer switches itself off if tiles fail. |
 | [OpenRailwayMap](https://www.openrailwaymap.org/) | Optional rail overlays, **off by default** | Its [API policy](https://wiki.openstreetmap.org/wiki/OpenRailwayMap/API) requires apps to be free and public without registration, which this Access-protected app is not. The proxy and layers exist but stay disabled unless `ORM_ENABLED=true` (only if the operators approve). |
 
 ## Known gaps

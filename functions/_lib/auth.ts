@@ -13,7 +13,9 @@ export async function authenticate(request: Request, env: Env): Promise<string> 
   const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   if (env.DEV_USER_EMAIL && isLocal) return env.DEV_USER_EMAIL;
 
-  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) throw new AuthError('Access is not configured on the server');
+  // Production (<project>.pages.dev) and preview (*.<project>.pages.dev) are separate Access apps with their own AUD tags.
+  const audience = [env.ACCESS_AUD_PROD, env.ACCESS_AUD_PREVIEW, ...(env.ACCESS_AUD ?? '').split(',')].map((s) => (s ?? '').trim()).filter(Boolean);
+  if (!env.ACCESS_TEAM_DOMAIN || !audience.length) throw new AuthError('Access is not configured on the server');
   const token = request.headers.get('cf-access-jwt-assertion');
   if (!token) throw new AuthError('Missing Access token');
   const team = env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -21,9 +23,6 @@ export async function authenticate(request: Request, env: Env): Promise<string> 
   if (!jwks) { jwks = createRemoteJWKSet(new URL(`https://${team}/cdn-cgi/access/certs`)); jwksCache.set(team, jwks); }
   let payload;
   try {
-    // Production (<project>.pages.dev) and preview (*.<project>.pages.dev) are separate Access apps,
-    // each with its own AUD tag, so ACCESS_AUD may hold several comma-separated values.
-    const audience = env.ACCESS_AUD.split(',').map((s) => s.trim()).filter(Boolean);
     ({ payload } = await jwtVerify(token, jwks, { issuer: `https://${team}`, audience }));
   } catch (e) {
     throw new AuthError('Invalid Access token');

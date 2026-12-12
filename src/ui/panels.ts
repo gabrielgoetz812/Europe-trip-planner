@@ -207,7 +207,7 @@ export function schengenPanel(): HTMLElement {
       h('table', { class: 'days' }, h('tr', null, h('th', null, 'Dates'), h('th', null, 'Where'), h('th', null, 'Used'), h('th', null, 'Left')),
         compress(res.days).map((r) => h('tr', { class: r.schengen ? 'sch' : '' },
           h('td', null, r.from === r.to ? fmtDate(r.from) : `${fmtDate(r.from)} – ${fmtDate(r.to)}`),
-          h('td', null, r.countries.map(countryName).join(', ') || '—'),
+          h('td', null, r.countries.map(countryName).join(', ') || '—', r.countries.some((c) => SCHENGEN_CONFIG.deFacto.includes(c)) ? h('div', { class: 'warn small' }, 'Counted as Schengen; rule for this microstate not verified') : null),
           h('td', null, String(r.used)), h('td', { class: r.left < 0 ? 'neg' : '' }, String(r.left))))));
   }
   body.append(
@@ -287,7 +287,7 @@ export function creditsPanel(): HTMLElement {
       li('Photon (komoot)', 'https://photon.komoot.io/', '— place search.'),
       features.nominatim ? h('li', null, h('a', { href: 'https://nominatim.openstreetmap.org/', target: '_blank', rel: 'noopener' }, 'Nominatim'), ' — explicit place search. ',
         h('a', { href: 'https://operations.osmfoundation.org/policies/nominatim/', target: '_blank', rel: 'noopener' }, 'Usage policy')) : null,
-      li('ÖPNVKarte / MeMoMaps', 'https://memomaps.de/', '— public transport overlay: Karte memomaps.de CC-BY-SA, Kartendaten OpenStreetMap ODbL.'),
+      li('ÖPNVKarte / MeMoMaps', 'https://memomaps.de/', '— public transport overlay: Map memomaps.de CC-BY-SA, map data OpenStreetMap ODbL.'),
       features.orm ? li('OpenRailwayMap', 'https://www.openrailwaymap.org/', '— railway overlay (CC-BY-SA).') : null,
       li('GeographicLib', 'https://geographiclib.sourceforge.io/', '— ellipsoidal distance calculation.'),
     ),

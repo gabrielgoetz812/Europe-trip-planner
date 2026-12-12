@@ -36,7 +36,7 @@ function placeInput(which: 'from' | 'to', rerender: () => void): HTMLElement {
     const name = [p.name ?? p.display_name, p.city && p.city !== p.name ? p.city : null, p.country].filter(Boolean).join(', ');
     return { name, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
   });
-  // Photon typeahead: debounced 400 ms, at least 3 characters, cached by the Worker.
+  // Photon typeahead: debounced 300 ms, at least 3 characters, cached by the Worker.
   input.addEventListener('input', () => {
     clearTimeout(timer);
     const q = input.value.trim();
@@ -44,7 +44,7 @@ function placeInput(which: 'from' | 'to', rerender: () => void): HTMLElement {
     timer = window.setTimeout(async () => {
       const my = ++seq;
       try { const r = parse(await api.geocode(q)); if (my === seq) show(r); } catch { /* ignore typeahead errors */ }
-    }, 400);
+    }, 300);
   });
   return h('div', { class: 'place' },
     h('div', { class: 'place-row' }, input,

@@ -5,7 +5,9 @@ export interface Env {
   APP_VERSION: string;
   CONTACT?: string;               // contact email/URL for upstream User-Agent strings
   ACCESS_TEAM_DOMAIN?: string;    // e.g. myteam.cloudflareaccess.com
-  ACCESS_AUD?: string;            // Access application AUD tag(s), comma-separated (production + preview apps)
+  ACCESS_AUD_PROD?: string;       // AUD tag of the production Access app (<project>.pages.dev)
+  ACCESS_AUD_PREVIEW?: string;    // AUD tag of the preview Access app (*.<project>.pages.dev)
+  ACCESS_AUD?: string;            // legacy: comma-separated AUD tags
   ALLOWED_EMAILS?: string;        // optional comma-separated allowlist checked after the JWT
   DEV_USER_EMAIL?: string;        // local dev only: bypass Access when the request is from localhost
   OPENRAILROUTING_URL?: string;   // default https://routing.openrailrouting.org
