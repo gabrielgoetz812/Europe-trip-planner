@@ -5,6 +5,7 @@ import { checkLeg, formatDistance, pointDistanceM } from '../lib/geo';
 import { snapLeg } from '../legs';
 import { CATEGORY_ICONS, MODE_COLORS } from '../map';
 import { modeLabel } from '../lib/export';
+import { estimateFlightMinutes, fmtMinutes } from '../lib/flight';
 
 export const METHOD_LABELS: Record<string, string> = {
   rail_routed: 'Routed on rail', road_routed: 'Routed on road', ferry_routed: 'Routed (ferry)',
@@ -26,12 +27,59 @@ export function nearestMarkerName(p: LngLat, maxM = 3000): string {
   return best.d <= maxM ? best.name : '';
 }
 
+/**
+ * The detail fields shared by the new-leg dialog and the leg editor: times, operator / flight
+ * number, booking, cost and notes. For flights, an estimated direct flight time is shown and
+ * fills the arrival time when only the departure is set.
+ */
+export function legDetailFields(leg: Partial<Leg>, mode: Mode, flightDistanceM?: number): HTMLElement {
+  const est = mode === 'flight' && flightDistanceM ? estimateFlightMinutes(flightDistanceM) : null;
+  const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
+  const dep = h('input', { type: 'datetime-local', name: 'depart_at', value: toLocalInput(leg.depart_at ?? null) });
+  const arr = h('input', { type: 'datetime-local', name: 'arrive_at', value: toLocalInput(leg.arrive_at ?? null) });
+  const fillArrival = () => {
+    if (!est || !dep.value) return;
+    const d = new Date(dep.value);
+    d.setMinutes(d.getMinutes() + est);
+    arr.value = toLocalInput(d.toISOString());
+  };
+  dep.addEventListener('change', () => { if (est && !arr.value) fillArrival(); });
+  const isFlight = mode === 'flight';
+  return h('div', { class: 'details' },
+    h('datalist', { id: 'tz-list' }, tzs.filter((t) => t.startsWith('Europe/') || t.startsWith('Atlantic/') || t === 'UTC').map((t) => h('option', { value: t }))),
+    est ? h('div', { class: 'flight-est' },
+      `Estimated direct flight time: ${fmtMinutes(est)} gate to gate`,
+      h('button', { type: 'button', class: 'link', onclick: fillArrival }, 'Set arrival from departure'),
+      h('div', { class: 'muted small' }, 'Rough guide: 40 min taxi/climb/descent plus great-circle distance at 800 km/h. Check the airline timetable.')) : null,
+    h('div', { class: 'row' },
+      field('Depart (your local time)', dep),
+      field('Arrive', arr)),
+    h('div', { class: 'row' },
+      field('Departure time zone', h('input', { name: 'timezone_from', list: 'tz-list', value: leg.timezone_from ?? '', placeholder: 'Europe/London' })),
+      field('Arrival time zone', h('input', { name: 'timezone_to', list: 'tz-list', value: leg.timezone_to ?? '', placeholder: 'Europe/Madrid' }))),
+    h('div', { class: 'row' },
+      field(isFlight ? 'Airline' : 'Operator', h('input', { name: 'operator', value: leg.operator ?? '' })),
+      field(isFlight ? 'Flight number' : 'Service', h('input', { name: 'service_name', value: leg.service_name ?? '', placeholder: isFlight ? 'e.g. IB 3177' : '' }))),
+    h('div', { class: 'row' },
+      field('Booking ref', h('input', { name: 'booking_ref', value: leg.booking_ref ?? '' })),
+      field('Cost', h('input', { name: 'cost_amount', type: 'number', step: '0.01', min: '0', value: leg.cost_amount ?? '' })),
+      field('Currency', h('input', { name: 'cost_currency', value: leg.cost_currency ?? 'EUR', maxlength: 3, size: 4 }))),
+    field(isFlight ? 'Notes (terminal, baggage, seats…)' : 'Notes', h('textarea', { name: 'notes', rows: 3 }, leg.notes ?? '')));
+}
+
+export function readLegDetails(form: HTMLElement): Partial<Leg> {
+  const cost = val(form, 'cost_amount');
+  return {
+    depart_at: fromLocalInput(val(form, 'depart_at')), arrive_at: fromLocalInput(val(form, 'arrive_at')),
+    timezone_from: nul(val(form, 'timezone_from')), timezone_to: nul(val(form, 'timezone_to')),
+    operator: nul(val(form, 'operator')), service_name: nul(val(form, 'service_name')), booking_ref: nul(val(form, 'booking_ref')),
+    cost_amount: cost === '' ? null : Number(cost), cost_currency: nul(val(form, 'cost_currency').toUpperCase()), notes: nul(val(form, 'notes')),
+  };
+}
+
 export async function editLeg(leg: Leg) {
   const c = checkLeg(leg.geometry, leg.engine_distance_m);
-  const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
-  const tzList = h('datalist', { id: 'tz-list' }, tzs.filter((t) => t.startsWith('Europe/') || t === 'UTC').map((t) => h('option', { value: t })));
   const form = h('div', { class: 'form' },
-    tzList,
     h('div', { class: 'leg-facts' },
       modeBadge(leg.mode), ' ', methodBadge(leg.method),
       h('div', null, h('strong', null, formatDistance(leg.distance_m, store.units)), ' along the line',
@@ -41,18 +89,7 @@ export async function editLeg(leg: Leg) {
       h('div', { class: 'muted small' }, `Last changed by ${who(leg.updated_by)} ${ago(leg.updated_at)}`)),
     field('Mode', h('select', { name: 'mode' }, MODES.map((m) => h('option', { value: m, selected: m === leg.mode }, modeLabel(m))))),
     h('div', { class: 'row' }, field('From', h('input', { name: 'from_name', value: leg.from_name })), field('To', h('input', { name: 'to_name', value: leg.to_name }))),
-    h('div', { class: 'row' },
-      field('Depart (your local time)', h('input', { type: 'datetime-local', name: 'depart_at', value: toLocalInput(leg.depart_at) })),
-      field('Arrive', h('input', { type: 'datetime-local', name: 'arrive_at', value: toLocalInput(leg.arrive_at) }))),
-    h('div', { class: 'row' },
-      field('Departure time zone', h('input', { name: 'timezone_from', list: 'tz-list', value: leg.timezone_from ?? '', placeholder: 'Europe/Paris' })),
-      field('Arrival time zone', h('input', { name: 'timezone_to', list: 'tz-list', value: leg.timezone_to ?? '' }))),
-    h('div', { class: 'row' }, field('Operator', h('input', { name: 'operator', value: leg.operator ?? '' })), field('Service', h('input', { name: 'service_name', value: leg.service_name ?? '' }))),
-    h('div', { class: 'row' },
-      field('Booking ref', h('input', { name: 'booking_ref', value: leg.booking_ref ?? '' })),
-      field('Cost', h('input', { name: 'cost_amount', type: 'number', step: '0.01', min: '0', value: leg.cost_amount ?? '' })),
-      field('Currency', h('input', { name: 'cost_currency', value: leg.cost_currency ?? 'EUR', maxlength: 3, size: 4 }))),
-    field('Notes', h('textarea', { name: 'notes', rows: 3 }, leg.notes ?? '')),
+    legDetailFields(leg, leg.mode, leg.mode === 'flight' ? c.straight_m : undefined),
     field('Color (blank = mode color)', h('input', { name: 'color', type: 'color', value: leg.color ?? MODE_COLORS[leg.mode] })),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'reset_color' }), ' Use the mode color'),
   );
@@ -76,15 +113,11 @@ export async function editLeg(leg: Leg) {
     await store.update<Leg>('legs', leg.id, { geometry: leg.original_geometry!, original_geometry: leg.geometry, method: leg.source === 'transitous' ? 'timetable_shape' : 'hand_drawn', engine_distance_m: null }, leg.version);
     return;
   }
-  const cost = val(form, 'cost_amount');
   const resetColor = (form.querySelector('[name=reset_color]') as HTMLInputElement).checked;
   const color = val(form, 'color');
   await store.update<Leg>('legs', leg.id, {
     mode: val(form, 'mode') as Mode, from_name: val(form, 'from_name'), to_name: val(form, 'to_name'),
-    depart_at: fromLocalInput(val(form, 'depart_at')), arrive_at: fromLocalInput(val(form, 'arrive_at')),
-    timezone_from: nul(val(form, 'timezone_from')), timezone_to: nul(val(form, 'timezone_to')),
-    operator: nul(val(form, 'operator')), service_name: nul(val(form, 'service_name')), booking_ref: nul(val(form, 'booking_ref')),
-    cost_amount: cost === '' ? null : Number(cost), cost_currency: nul(val(form, 'cost_currency').toUpperCase()), notes: nul(val(form, 'notes')),
+    ...readLegDetails(form),
     color: resetColor || color.toLowerCase() === MODE_COLORS[leg.mode] ? null : color,
   }, leg.version);
 }

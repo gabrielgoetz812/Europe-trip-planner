@@ -29,6 +29,7 @@ h2 { font-size: 1.15rem; margin: 0 0 4px; } h3 { font-size: 1rem; margin: 18px 0
 .ok { color: var(--ok); background: var(--ok-bg); padding: 8px 10px; border-radius: 6px; margin: 8px 0; }
 .disclaimer { font-weight: 600; border-top: 1px solid var(--line); padding-top: 8px; }
 
+@media (min-width: 900px) { body[data-tab=calendar] { --side-w: min(680px, 55vw); } }
 #map { position: absolute; inset: 0 0 0 var(--side-w); }
 body.collapsed #map { left: 0; }
 
@@ -112,6 +113,24 @@ ul.suggest li { padding: 10px; cursor: pointer; min-height: var(--tap); } ul.sug
 .credits li { margin-bottom: 6px; }
 .trip-head { margin-bottom: 8px; }
 .leg-facts { background: #f7f6f9; border-radius: 8px; padding: 8px; margin-bottom: 10px; }
+
+/* ---------- Calendar ---------- */
+.cal-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.cal-nav { display: flex; align-items: center; gap: 6px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.cal-head { font-size: .75rem; color: var(--muted); text-align: center; padding: 2px 0; }
+.cal-day { min-height: 74px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-day.other { background: #fafafa; opacity: .6; } .cal-day.today { border-color: var(--accent); }
+.cal-day.has-conflict, .cal-row.has-conflict { background: var(--bad-bg); }
+.cal-date { font-size: .75rem; font-weight: 600; }
+.cal-chip { min-height: 0; padding: 1px 4px; font-size: .7rem; border-radius: 4px; border: none; border-left: 3px solid var(--c); background: #f3f1f7;
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+.cal-chip.conflict { outline: 2px solid var(--bad); }
+.cal-row { display: flex; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.cal-row-date { flex: 0 0 96px; font-size: .85rem; font-weight: 600; }
+.cal-row-items { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cal-list .cal-chip { font-size: .85rem; padding: 6px 8px; min-height: 36px; }
+.flight-est { background: var(--accent-2); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
 
 /* ---------- Dialogs ---------- */
 dialog.modal { border: none; border-radius: 12px; padding: 0; width: min(560px, 96vw); max-height: 92vh; box-shadow: 0 10px 40px #0005; }

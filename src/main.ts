@@ -3,6 +3,7 @@ import { store } from './store';
 import { initMap, renderData, getMap, startDrawing, stopDrawing, undoPoint, measureText, setBorderEmphasis, restoreOverlays, onOverlayError, OVERLAYS, setOverlayAllowed, pickPoint } from './map';
 import { itinerary, markersPanel, layersPanel, schengenPanel, exportPanel, creditsPanel, finishDrawnLeg, setCountryIndex, setFeatures, features } from './ui/panels';
 import { searchPanel } from './ui/search';
+import { calendarPanel } from './ui/calendar';
 import { editLeg, editMarker, resolveConflict, nearestMarkerName } from './ui/editors';
 import { toast, h, ago, who } from './ui/dom';
 import { snapLeg } from './legs';
@@ -16,11 +17,13 @@ let tab = localStorage.getItem('etp:tab') ?? 'itinerary';
 const PANELS: Record<string, () => HTMLElement> = {
   itinerary, markers: markersPanel, layers: layersPanel, schengen: schengenPanel, export: exportPanel, credits: creditsPanel,
   search: () => searchPanel(() => renderPanel(true)),
+  calendar: () => calendarPanel(() => renderPanel(true)),
 };
 
 function renderPanel(force = false) {
   // Don't rebuild the search form on background syncs; it would drop typing and suggestions.
   if (tab === 'search' && !force && $('#panel').childElementCount) return;
+  if (document.body.dataset.tab !== tab) { document.body.dataset.tab = tab; getMap()?.resize(); }
   const scroll = $('#panel').scrollTop;
   $('#panel').replaceChildren(PANELS[tab]());
   $('#panel').scrollTop = scroll;

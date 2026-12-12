@@ -8,7 +8,8 @@ import { computeSchengen } from '../lib/schengen';
 import { buildTimeline } from '../lib/timeline';
 import { SCHENGEN_CONFIG, SCHENGEN_DISCLAIMER, ETIAS_URL, UK_NOTE, isSchengen } from '../lib/schengen-config';
 import { toGPX, toGeoJSON, toCSV, toICS, importGeoJSON, importGPX, modeLabel } from '../lib/export';
-import { editLeg, editMarker, methodBadge, modeBadge } from './editors';
+import { editLeg, editMarker, methodBadge, modeBadge, legDetailFields, readLegDetails } from './editors';
+import { estimateFlightMinutes, fmtMinutes } from '../lib/flight';
 import { getMap, fitTo, OVERLAYS, isOverlayOn, setOverlay, setBasemap, setBorderEmphasis, CATEGORY_ICONS, type OverlayKey } from '../map';
 import { BASEMAPS } from '../mapstyle';
 import { routeForMode } from '../legs';
@@ -73,6 +74,8 @@ export function itinerary(): HTMLElement {
         l.depart_at ? h('div', { class: 'small' }, fmtDateTime(l.depart_at, l.timezone_from), l.arrive_at ? ` → ${fmtDateTime(l.arrive_at, l.timezone_to)}` : '', l.arrive_at ? ` (${fmtDuration(l.depart_at, l.arrive_at)})` : '') : null,
         h('div', { class: 'small' }, h('strong', null, dist(l.distance_m)), ' ', methodBadge(l.method),
           l.operator || l.service_name ? h('span', { class: 'muted' }, ` · ${[l.operator, l.service_name].filter(Boolean).join(' ')}`) : null),
+        l.mode === 'flight' ? h('div', { class: 'small muted' }, `✈ Est. direct flight ${fmtMinutes(estimateFlightMinutes(c.straight_m))}`,
+          l.cost_amount != null ? ` · ${l.cost_amount} ${l.cost_currency ?? ''}` : '', l.booking_ref ? ` · Ref ${l.booking_ref}` : '') : null,
         c.flags.map((f) => h('div', { class: 'warn small' }, '⚠ ', f)),
         l.notes ? h('div', { class: 'notes small' }, l.notes) : null,
         h('div', { class: 'leg-actions' },
@@ -301,6 +304,7 @@ export async function finishDrawnLeg(mode: Mode, points: [number, number][], nam
     h('div', { class: 'row' },
       h('label', { class: 'field' }, h('span', null, 'From'), h('input', { name: 'from', value: names.from })),
       h('label', { class: 'field' }, h('span', null, 'To'), h('input', { name: 'to', value: names.to }))),
+    legDetailFields({}, mode, mode === 'flight' ? pointDistanceM(points[0], points[points.length - 1]) : undefined),
     routable ? h('p', { class: 'small' }, mode === 'train' ? 'Route along railway tracks through your points (OpenRailRouting), or keep the line as drawn.' :
       mode === 'ferry' ? 'Ferries are usually best kept as drawn; routing uses road ferries only.' : 'Route along roads through your points (Valhalla), or keep the line as drawn.') :
       h('p', { class: 'small' }, 'Flights are saved as the great-circle line between the first and last point.'));
@@ -318,6 +322,7 @@ export async function finishDrawnLeg(mode: Mode, points: [number, number][], nam
   const leg = await store.create<Leg>('legs', {
     mode, from_name: v('from'), to_name: v('to'), from_lng: c[0][0], from_lat: c[0][1], to_lng: c[c.length - 1][0], to_lat: c[c.length - 1][1],
     geometry: d.geometry as LineString, original_geometry: d.original_geometry ?? null, method: d.method, source: d.source, engine_distance_m: d.engine_distance_m ?? null,
+    ...readLegDetails(form),
   });
   store.select({ kind: 'leg', id: leg.id });
   const chk = checkLeg(leg.geometry, leg.engine_distance_m);
