@@ -57,6 +57,7 @@ export interface RouteResult {
   distance_m: number;
   engine_distance_m: number;
   engine: 'openrailrouting' | 'valhalla';
+  note?: string;
   cached: boolean;
 }
 

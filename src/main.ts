@@ -142,7 +142,8 @@ async function snapWithChoice(leg: Leg) {
     [{ label: 'Snap to rail', value: 'rail', primary: leg.mode === 'train' }, { label: 'Snap to road', value: 'road', primary: leg.mode !== 'train' }, { label: 'Cancel', value: 'cancel' }]);
   if (choice !== 'rail' && choice !== 'road') return;
   toast(`Snapping to ${choice}…`);
-  try { await snapLeg(leg, choice); toast(`Snapped to ${choice}.`); } catch (err) { toast(`Snap failed: ${(err as Error).message}. Kept the existing line.`, undefined, true); }
+  try { const { note } = await snapLeg(leg, choice); toast(note ? `Snapped to ${choice}. ${note}.` : `Snapped to ${choice}.`); }
+  catch (err) { toast(`Snap failed: ${(err as Error).message.replace(/\.$/, '')}. Kept the existing line.`, undefined, true); }
 }
 
 async function main() {

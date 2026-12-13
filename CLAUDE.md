@@ -186,3 +186,4 @@ After each step, run it locally (`wrangler pages dev`) and check it in a browser
 - 2026-12-12 — Build: Natural Earth 1:50m has no Gibraltar and coarse microstates; the bundled file uses 1:10m outlines for GI, VA, MC, SM, LI, AD, MT, LU, and snaps coastal points up to 15 km to the nearest country.
 - 2026-12-12 — Open: Monaco, San Marino, Vatican City and Andorra are counted as Schengen days (conservative). Not verified.
 
+- 2026-12-13 — Build: when OpenRailRouting answers "Cannot find point N", a via point is dropped and a start/end point is joined by a straight connector to the nearest rail station within 10 km, found with Transitous `/api/v1/reverse-geocode?type=STOP` (stop `modes` filtered to rail). The endpoint and `modes` field come from the MOTIS v2.11.4 OpenAPI. VERIFY live: not yet tested against api.transitous.org from the deployed app. Source: https://raw.githubusercontent.com/motis-project/motis/refs/tags/v2.11.4/openapi.yaml

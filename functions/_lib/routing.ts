@@ -1,7 +1,7 @@
 import type { Env } from './env';
 import { HttpError, userAgent } from './env';
 import { cachedFetch } from './upstream';
-import { decodePolyline, lineLengthM } from '../../src/lib/geo';
+import { decodePolyline, lineLengthM, pointDistanceM } from '../../src/lib/geo';
 import type { LngLat } from '../../src/lib/types';
 
 export interface RouteResult {
@@ -10,6 +10,7 @@ export interface RouteResult {
   engine_distance_m: number;   // routing engine's own summary distance
   engine: 'openrailrouting' | 'valhalla';
   cached: boolean;
+  note?: string;               // e.g. an endpoint was moved to the nearest station
 }
 
 const ORR = (env: Env) => (env.OPENRAILROUTING_URL ?? 'https://routing.openrailrouting.org').replace(/\/$/, '');
@@ -33,17 +34,74 @@ function parseGraphHopper(body: string): { coords: LngLat[]; distance: number } 
 /** Profiles served by routing.openrailrouting.org (GET /info, verified 2026-12-12). */
 export const RAIL_PROFILES = ['all_tracks', 'all_tracks_1435', 'tgv_all', 'non_tgv', 'tramtrain'];
 
-/** Rail routing through the given points (GraphHopper-style /route). */
+/** Transitous stop modes that run on rail tracks OpenRailRouting knows. */
+const TRACK_MODES = new Set(['RAIL', 'HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL', 'REGIONAL_FAST_RAIL', 'REGIONAL_RAIL', 'SUBURBAN', 'SUBWAY', 'METRO', 'TRAM']);
+/** How far from an unsnappable endpoint we look for a rail station. */
+const STATION_SEARCH_M = 10_000;
+
+/** Nearest rail station to a point, from Transitous /api/v1/reverse-geocode (type=STOP), or null. */
+async function nearestRailStation(env: Env, [lng, lat]: LngLat): Promise<{ name: string; at: LngLat; distM: number } | null> {
+  const base = (env.TRANSITOUS_URL ?? 'https://api.transitous.org').replace(/\/$/, '');
+  const qs = new URLSearchParams({ place: `${lat},${lng}`, type: 'STOP', numResults: '20' });
+  let r = await cachedFetch(env, 'transitous-geocode', `${base}/api/v1/reverse-geocode?${qs}`, {}, 60 * 60 * 24 * 30);
+  if (r.status === 400) { qs.delete('numResults'); r = await cachedFetch(env, 'transitous-geocode', `${base}/api/v1/reverse-geocode?${qs}`, {}, 60 * 60 * 24 * 30); }
+  if (r.status >= 400) return null;
+  const matches = JSON.parse(r.body);
+  let best: { name: string; at: LngLat; distM: number } | null = null;
+  for (const m of Array.isArray(matches) ? matches : []) {
+    if (!isFinite(m.lat) || !isFinite(m.lon)) continue;
+    // Without mode info we can't tell a rail station from a bus stop, so skip it.
+    if (!Array.isArray(m.modes) || !m.modes.some((x: string) => TRACK_MODES.has(x))) continue;
+    const at: LngLat = [m.lon, m.lat];
+    const distM = pointDistanceM([lng, lat], at);
+    if (distM <= STATION_SEARCH_M && (!best || distM < best.distM)) best = { name: m.name ?? 'station', at, distM };
+  }
+  return best;
+}
+
+/**
+ * Rail routing through the given points (GraphHopper-style /route).
+ * When OpenRailRouting can't place a point on a track ("Cannot find point N"):
+ * a via point is dropped; a start or end point is replaced by the nearest rail station within 10 km
+ * and joined to it with a straight connector, which is reported in `note` and counted in the distance.
+ */
 export async function railRoute(env: Env, pointsIn: unknown, profile = 'all_tracks'): Promise<RouteResult> {
-  const points = checkPoints(pointsIn);
+  const original = checkPoints(pointsIn);
   if (!RAIL_PROFILES.includes(profile)) throw new HttpError(400, 'invalid profile');
-  const qs = new URLSearchParams({ profile, points_encoded: 'false', instructions: 'false', calc_points: 'true' });
-  for (const [lng, lat] of points) qs.append('point', `${lat},${lng}`);
-  const r = await cachedFetch(env, 'openrailrouting', `${ORR(env)}/route?${qs}`);
-  if (r.status >= 400) throw new HttpError(502, `OpenRailRouting error ${r.status}: ${safeMessage(r.body)}`);
-  const { coords, distance } = parseGraphHopper(r.body);
-  const geometry = { type: 'LineString' as const, coordinates: coords };
-  return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: distance, engine: 'openrailrouting', cached: r.cached };
+  const pts = original.slice();
+  let head: { at: LngLat; text: string } | null = null, tail: { at: LngLat; text: string } | null = null;
+  const notes: string[] = [];
+  let dropped = 0;
+  for (let attempt = 0; ; attempt++) {
+    const qs = new URLSearchParams({ profile, points_encoded: 'false', instructions: 'false', calc_points: 'true' });
+    for (const [lng, lat] of pts) qs.append('point', `${lat},${lng}`);
+    const r = await cachedFetch(env, 'openrailrouting', `${ORR(env)}/route?${qs}`);
+    if (r.status < 400) {
+      const { coords, distance } = parseGraphHopper(r.body);
+      if (head) coords.unshift(head.at);
+      if (tail) coords.push(tail.at);
+      const geometry = { type: 'LineString' as const, coordinates: coords };
+      if (dropped) notes.push(`${dropped} drawn point${dropped > 1 ? 's' : ''} away from any track ignored`);
+      return { geometry, distance_m: lineLengthM(geometry), engine_distance_m: distance, engine: 'openrailrouting', cached: r.cached,
+        ...(notes.length ? { note: notes.join('; ') } : {}) };
+    }
+    const msg = safeMessage(r.body);
+    const miss = /Cannot find point (\d+)/i.exec(msg);
+    if (r.status !== 400 || !miss || attempt >= 6) throw new HttpError(502, `OpenRailRouting error ${r.status}: ${msg}`);
+    const i = Number(miss[1]);
+    if (i > 0 && i < pts.length - 1) { pts.splice(i, 1); dropped++; continue; }
+    const which = i === 0 ? 'Start' : 'End';
+    const isFirstTry: boolean = i === 0 ? !head : !tail;
+    const station: { name: string; at: LngLat; distM: number } | null = isFirstTry ? await nearestRailStation(env, pts[i]) : null;
+    if (!station) {
+      throw new HttpError(422, `${which} point is not near a railway line${isFirstTry ? ' and no rail station was found within 10 km' : ''}. Move the ${which.toLowerCase()} to a station (Move start/end in the leg editor) or snap to road instead.`);
+    }
+    const km = (station.distM / 1000).toFixed(1);
+    const text: string = `${which} point is off the railway; joined to ${station.name} (${km} km straight connector, included in the distance)`;
+    if (i === 0) head = { at: original[0], text }; else tail = { at: original[original.length - 1], text };
+    notes.push(text);
+    pts[i] = station.at;
+  }
 }
 
 /** Map-match a rough line (e.g. stop-to-stop straight segments) onto the rail network (GraphHopper /match with GPX body). */

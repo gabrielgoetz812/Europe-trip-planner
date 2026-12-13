@@ -110,7 +110,7 @@ export async function editLeg(leg: Leg) {
   if (r === 'move-start' || r === 'move-end') return moveEndpoint(leg, r === 'move-start' ? 'start' : 'end');
   if (r === 'rail' || r === 'road') {
     toast(`Snapping to ${r}…`);
-    try { await snapLeg(leg, r); toast(`Snapped to ${r}.`); } catch (e) { toast(`Snap failed: ${(e as Error).message}. Kept the existing line.`, undefined, true); }
+    try { const { note } = await snapLeg(leg, r); toast(note ? `Snapped to ${r}. ${note}.` : `Snapped to ${r}.`); } catch (e) { toast(`Snap failed: ${(e as Error).message.replace(/\.$/, '')}. Kept the existing line.`, undefined, true); }
     return;
   }
   if (r === 'orig') {

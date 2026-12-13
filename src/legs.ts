@@ -23,6 +23,7 @@ function thin(points: LngLat[], n: number): LngLat[] {
 
 const fromRoute = (mode: Mode, r: RouteResult, method: Method, original?: LineString | null): LegDraft => ({
   mode, geometry: r.geometry, method, source: r.engine, engine_distance_m: r.engine_distance_m, original_geometry: original ?? null,
+  ...(r.note ? { warning: r.note } : {}),
 });
 
 /** Route a set of tapped points for a mode. Falls back to the drawn line with a warning if the router fails. */
@@ -55,9 +56,10 @@ export async function snapLeg(leg: Leg, target: 'rail' | 'road') {
   const pts = leg.geometry.coordinates;
   // Use the drawn vertices as via points, thinned so the router sees the intended path.
   const d = await snap(leg.mode, thin(pts, target === 'rail' ? 50 : 19), leg.original_geometry ?? leg.geometry, target);
-  return store.update<Leg>('legs', leg.id, {
+  const saved = await store.update<Leg>('legs', leg.id, {
     geometry: d.geometry, original_geometry: d.original_geometry, method: d.method, source: d.source, engine_distance_m: d.engine_distance_m,
   }, leg.version);
+  return { saved, note: d.warning };
 }
 
 // ---------- Transitous (MOTIS) ----------
@@ -141,7 +143,7 @@ export async function moveLegEndpoint(leg: Leg, which: 'start' | 'end', p: LngLa
     vias = which === 'start' ? vias.slice(1) : vias.slice(0, -1);
     try {
       const r = await snap(leg.mode, [start, ...vias, end], null, target);
-      d = { geometry: r.geometry, method: r.method, source: leg.source === 'transitous' ? 'transitous' : r.source, engine_distance_m: r.engine_distance_m ?? null };
+      d = { geometry: r.geometry, method: r.method, source: leg.source === 'transitous' ? 'transitous' : r.source, engine_distance_m: r.engine_distance_m ?? null, warning: r.warning };
     } catch (e) {
       const coords = old.slice();
       if (which === 'start') coords[0] = p; else coords[coords.length - 1] = p;
