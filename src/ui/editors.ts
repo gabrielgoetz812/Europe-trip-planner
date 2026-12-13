@@ -2,7 +2,8 @@ import { h, modal, toast, toLocalInput, fromLocalInput, fmtDate, who, ago } from
 import { store } from '../store';
 import { MODES, MARKER_CATEGORIES, isEstimate, type Leg, type Marker, type Stay, type Mode, type LngLat } from '../lib/types';
 import { checkLeg, formatDistance, pointDistanceM } from '../lib/geo';
-import { snapLeg } from '../legs';
+import { snapLeg, moveLegEndpoint } from '../legs';
+import { pickPlace } from '../map';
 import { CATEGORY_ICONS, MODE_COLORS } from '../map';
 import { modeLabel } from '../lib/export';
 import { estimateFlightMinutes, fmtMinutes } from '../lib/flight';
@@ -95,6 +96,8 @@ export async function editLeg(leg: Leg) {
   );
   const buttons = [
     { label: 'Save', value: 'save', primary: true },
+    { label: 'Move start', value: 'move-start' },
+    { label: 'Move end', value: 'move-end' },
     { label: 'Snap to rail', value: 'rail' },
     { label: 'Snap to road', value: 'road' },
     ...(leg.original_geometry ? [{ label: 'Restore original line', value: 'orig' }] : []),
@@ -104,6 +107,7 @@ export async function editLeg(leg: Leg) {
   const r = await modal(`${leg.seq}. ${leg.from_name || 'Start'} → ${leg.to_name || 'End'}`, form, buttons);
   if (!r || r === 'cancel') return;
   if (r === 'delete') return store.remove('legs', leg.id, `leg ${leg.from_name} → ${leg.to_name}`);
+  if (r === 'move-start' || r === 'move-end') return moveEndpoint(leg, r === 'move-start' ? 'start' : 'end');
   if (r === 'rail' || r === 'road') {
     toast(`Snapping to ${r}…`);
     try { await snapLeg(leg, r); toast(`Snapped to ${r}.`); } catch (e) { toast(`Snap failed: ${(e as Error).message}. Kept the existing line.`, undefined, true); }
@@ -179,4 +183,26 @@ export async function resolveConflict(kind: string, mine: any, theirs: any): Pro
   const r = await modal(`This ${kind.replace(/s$/, '')} was changed by someone else`, h('div', null, table), [
     { label: 'Keep mine', value: 'mine', primary: true }, { label: 'Keep theirs', value: 'theirs' }]);
   return r === 'mine' ? 'mine' : 'theirs';
+}
+
+/** Pick a new start or end on the map (tapping a marker uses it exactly), confirm the name, then update the leg. */
+async function moveEndpoint(leg: Leg, which: 'start' | 'end') {
+  if (window.innerWidth < 900) document.getElementById('sidebar')!.dataset.sheet = 'peek';
+  toast(`Tap the new ${which} point on the map, or tap one of your markers. Esc cancels.`);
+  let picked: { point: LngLat; markerName?: string };
+  try { picked = await pickPlace(); } catch { return; }
+  const suggested = picked.markerName ?? (nearestMarkerName(picked.point, 1500) || (which === 'start' ? leg.from_name : leg.to_name));
+  const nameInput = h('input', { name: 'name', value: suggested });
+  const ok = await modal(`New ${which} for ${leg.from_name || 'Start'} → ${leg.to_name || 'End'}`, h('div', { class: 'form' },
+    field(`${which === 'start' ? 'From' : 'To'} name`, nameInput),
+    h('p', { class: 'small muted' }, leg.method === 'hand_drawn' || leg.method === 'straight_line' || leg.mode === 'flight'
+      ? 'The line’s end point moves; the rest of the line stays.'
+      : 'The leg is re-routed from the new point, keeping its current path where it can. The old line can be restored from Edit.')),
+    [{ label: 'Update leg', value: 'ok', primary: true }, { label: 'Cancel', value: 'cancel' }]);
+  if (ok !== 'ok') return;
+  toast('Updating leg…');
+  const fresh = store.legs.find((l) => l.id === leg.id) ?? leg;
+  const { saved, warning } = await moveLegEndpoint(fresh, which, picked.point, nameInput.value.trim());
+  if (warning) toast(warning, undefined, true);
+  else if (saved) toast(`Moved the ${which}. Now ${formatDistance(saved.distance_m, store.units)}.`);
 }

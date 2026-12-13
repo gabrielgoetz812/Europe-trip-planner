@@ -68,7 +68,7 @@ function addAppLayers() {
   map.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'],
     paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#111', 'circle-stroke-width': 2 } });
   map.on('click', 'legs-hit', (e) => {
-    if (drawing) return;
+    if (drawing || picking) return;
     const id = e.features?.[0]?.properties?.id;
     if (id) store.select({ kind: 'leg', id });
   });
@@ -101,7 +101,13 @@ export function renderData() {
     el.title = m.name;
     el.setAttribute('aria-label', m.name);
     if (!mk) {
-      el.addEventListener('click', (ev) => { if (drawing) return; ev.stopPropagation(); store.select({ kind: 'marker', id: m.id }); });
+      el.addEventListener('click', (ev) => {
+        if (drawing) return;
+        ev.stopPropagation();
+        const cur = store.markers.find((x) => x.id === m.id);
+        if (picking && cur) return picking({ point: [cur.lng, cur.lat], markerName: cur.name });
+        store.select({ kind: 'marker', id: m.id });
+      });
       mk = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
       htmlMarkers.set(m.id, mk);
     } else mk.setLngLat([m.lng, m.lat]);
@@ -207,9 +213,23 @@ export function showDraftLine(coords: LngLat[]) {
 export const measureText = (pts: LngLat[]) => formatDistance(lineLengthM({ type: 'LineString', coordinates: pts }), store.units);
 
 export function pickPoint(): Promise<LngLat> {
-  return new Promise((resolve) => {
+  return pickPlace().then((p) => p.point);
+}
+
+/** Wait for a map tap. Tapping one of your markers picks that marker's exact position and name. Esc cancels (rejects). */
+let picking: ((p: { point: LngLat; markerName?: string }) => void) | null = null;
+export function pickPlace(): Promise<{ point: LngLat; markerName?: string }> {
+  return new Promise((resolve, reject) => {
     map.getCanvas().style.cursor = 'crosshair';
-    map.once('click', (e) => { map.getCanvas().style.cursor = ''; resolve([e.lngLat.lng, e.lngLat.lat]); });
+    const done = (p: { point: LngLat; markerName?: string } | null) => {
+      picking = null; map.off('click', onClick); document.removeEventListener('keydown', onKey); map.getCanvas().style.cursor = '';
+      p ? resolve(p) : reject(new Error('cancelled'));
+    };
+    const onClick = (e: maplibregl.MapMouseEvent) => done({ point: [e.lngLat.lng, e.lngLat.lat] });
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') done(null); };
+    picking = done;
+    map.on('click', onClick);
+    document.addEventListener('keydown', onKey);
   });
 }
 

@@ -118,3 +118,41 @@ export async function draftFromMotis(leg: any): Promise<LegDraft & { fields: Par
 }
 
 export const legLengthM = (g: LineString) => lineLengthM(g);
+
+/**
+ * Move a leg's start or end point. Hand-drawn and straight legs just get the new end vertex;
+ * routed legs are re-routed from the new point through the leg's existing shape (thinned to
+ * via points, dropping the one next to the moved end). The previous line is kept as original_geometry.
+ */
+export async function moveLegEndpoint(leg: Leg, which: 'start' | 'end', p: LngLat, name: string) {
+  const old = leg.geometry.coordinates;
+  const start = which === 'start' ? p : old[0];
+  const end = which === 'end' ? p : old[old.length - 1];
+  let d: { geometry: LineString; method: Method; source: Source; engine_distance_m: number | null; warning?: string };
+  if (leg.mode === 'flight') {
+    d = { geometry: { type: 'LineString', coordinates: geodesicDensify(start, end) }, method: 'straight_line', source: leg.source, engine_distance_m: null };
+  } else if (leg.method === 'hand_drawn' || leg.method === 'straight_line') {
+    const coords = old.slice();
+    if (which === 'start') coords[0] = p; else coords[coords.length - 1] = p;
+    d = { geometry: { type: 'LineString', coordinates: coords }, method: leg.method, source: leg.source, engine_distance_m: null };
+  } else {
+    const target = leg.method === 'rail_routed' || (leg.mode === 'train' && leg.method === 'timetable_shape') ? 'rail' : 'road';
+    let vias = thin(old, target === 'rail' ? 12 : 8).slice(1, -1);
+    vias = which === 'start' ? vias.slice(1) : vias.slice(0, -1);
+    try {
+      const r = await snap(leg.mode, [start, ...vias, end], null, target);
+      d = { geometry: r.geometry, method: r.method, source: leg.source === 'transitous' ? 'transitous' : r.source, engine_distance_m: r.engine_distance_m ?? null };
+    } catch (e) {
+      const coords = old.slice();
+      if (which === 'start') coords[0] = p; else coords[coords.length - 1] = p;
+      d = { geometry: { type: 'LineString', coordinates: coords }, method: 'hand_drawn', source: 'manual', engine_distance_m: null,
+        warning: `Re-routing failed (${(e as Error).message}); moved the point and marked the leg hand-drawn.` };
+    }
+  }
+  const patch: Partial<Leg> = {
+    geometry: d.geometry, original_geometry: leg.geometry, method: d.method, source: d.source, engine_distance_m: d.engine_distance_m,
+    ...(which === 'start' ? { from_lng: start[0], from_lat: start[1], from_name: name } : { to_lng: end[0], to_lat: end[1], to_name: name }),
+  };
+  const saved = await store.update<Leg>('legs', leg.id, patch, leg.version);
+  return { saved, warning: d.warning };
+}
