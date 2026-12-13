@@ -114,24 +114,59 @@ export async function transitPlan(env: Env, params: URLSearchParams) {
   return r;
 }
 
-/** Photon (komoot): used for search-as-you-type. Fair use, no stated limit; cached for 90 days. */
-export async function geocode(env: Env, q: string, lang = 'en') {
+export interface GeocodeResult { body: string; source: 'photon' | 'nominatim' | 'transitous'; note?: string }
+
+/**
+ * Photon (komoot): used for search-as-you-type. Fair use, no stated limit; cached for 90 days.
+ * If Photon fails, falls back to Transitous's geocoder so search keeps working.
+ */
+export async function geocode(env: Env, q: string, lang = 'en'): Promise<GeocodeResult> {
   if (!q || q.length < 2 || q.length > 200) throw new HttpError(400, 'query must be 2–200 characters');
   const base = (env.PHOTON_URL ?? 'https://photon.komoot.io').replace(/\/$/, '');
   const qs = new URLSearchParams({ q, limit: '8', lang: ['en', 'de', 'fr', 'it'].includes(lang) ? lang : 'en', bbox: '-32,27,45,72' });
-  return cachedFetch(env, 'photon', `${base}/api/?${qs}`, {}, 60 * 60 * 24 * 90);
+  let failure: string;
+  try {
+    const r = await cachedFetch(env, 'photon', `${base}/api/?${qs}`, {}, 60 * 60 * 24 * 90);
+    if (r.status < 400) return { body: r.body, source: 'photon' };
+    failure = `Photon HTTP ${r.status}: ${safeMessage(r.body)}`;
+  } catch (e) { failure = `Photon: ${(e as Error).message}`; }
+  console.error('geocode fallback:', failure);
+  return { ...(await transitousGeocode(env, q, lang)), note: failure };
+}
+
+/** Transitous (MOTIS) /api/v1/geocode, converted to the same GeoJSON shape as Photon. */
+export async function transitousGeocode(env: Env, q: string, lang = 'en'): Promise<GeocodeResult> {
+  const base = (env.TRANSITOUS_URL ?? 'https://api.transitous.org').replace(/\/$/, '');
+  const qs = new URLSearchParams({ text: q, language: lang, numResults: '8' });
+  const r = await cachedFetch(env, 'transitous-geocode', `${base}/api/v1/geocode?${qs}`, {}, 60 * 60 * 24 * 30);
+  if (r.status >= 400) throw new HttpError(502, `Place search failed (Transitous HTTP ${r.status}: ${safeMessage(r.body)})`);
+  const matches = JSON.parse(r.body) as any[];
+  const features = (Array.isArray(matches) ? matches : []).map((m) => {
+    const areas: any[] = m.areas ?? [];
+    const city = areas.find((a) => a.default)?.name ?? areas.find((a) => a.adminLevel >= 7)?.name;
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: [m.lon, m.lat] },
+      properties: { name: m.name, street: m.street, housenumber: m.houseNumber, city, country: m.country, osm_value: m.type === 'STOP' ? 'station' : m.category ?? m.type } };
+  });
+  return { body: JSON.stringify({ type: 'FeatureCollection', features }), source: 'transitous' };
 }
 
 /**
  * Nominatim: explicit searches only (never autocomplete), max 1 rps globally, cached.
  * Policy: https://operations.osmfoundation.org/policies/nominatim/ — switch off with NOMINATIM_ENABLED=false.
  */
-export async function nominatim(env: Env, q: string) {
-  if (env.NOMINATIM_ENABLED === 'false') throw new HttpError(503, 'Nominatim is switched off');
+export async function nominatim(env: Env, q: string): Promise<GeocodeResult> {
+  if (env.NOMINATIM_ENABLED === 'false') return geocode(env, q);
   if (!q || q.length < 2 || q.length > 200) throw new HttpError(400, 'query must be 2–200 characters');
   const base = (env.NOMINATIM_URL ?? 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
   const qs = new URLSearchParams({ q, format: 'geojson', limit: '8', 'accept-language': 'en' });
-  return cachedFetch(env, 'nominatim', `${base}/search?${qs}`, {}, 60 * 60 * 24 * 90);
+  let failure: string;
+  try {
+    const r = await cachedFetch(env, 'nominatim', `${base}/search?${qs}`, {}, 60 * 60 * 24 * 90);
+    if (r.status < 400) return { body: r.body, source: 'nominatim' };
+    failure = `Nominatim HTTP ${r.status}: ${safeMessage(r.body)}`;
+  } catch (e) { failure = `Nominatim: ${(e as Error).message}`; }
+  console.error('nominatim fallback:', failure);
+  return { ...(await transitousGeocode(env, q)), note: failure };
 }
 
 const ORM_STYLES = new Set(['standard', 'maxspeed', 'electrification']);

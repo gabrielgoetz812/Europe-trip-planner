@@ -51,11 +51,11 @@ route('GET', '/api/transit/plan', async (_p, ctx) => {
 route('GET', '/api/geocode', async (_p, ctx) => {
   const u = new URL(ctx.request.url);
   const r = await routing.geocode(ctx.env, u.searchParams.get('q') ?? '', u.searchParams.get('lang') ?? 'en');
-  return new Response(r.body, { status: r.status >= 400 ? 502 : 200, headers: { 'content-type': 'application/json' } });
+  return new Response(r.body, { headers: { 'content-type': 'application/json', 'x-geocoder': r.source, ...(r.note ? { 'x-geocoder-note': r.note.slice(0, 200) } : {}) } });
 });
 route('GET', '/api/geocode/nominatim', async (_p, ctx) => {
   const r = await routing.nominatim(ctx.env, new URL(ctx.request.url).searchParams.get('q') ?? '');
-  return new Response(r.body, { status: r.status >= 400 ? 502 : 200, headers: { 'content-type': 'application/json' } });
+  return new Response(r.body, { headers: { 'content-type': 'application/json', 'x-geocoder': r.source, ...(r.note ? { 'x-geocoder-note': r.note.slice(0, 200) } : {}) } });
 });
 route('GET', '/api/tiles/orm/:style/:z/:x/:y', async (p, ctx) =>
   routing.railTile(ctx.env, ctx, p.style, +p.z, +p.x, +p.y.replace(/\.png$/, '')));

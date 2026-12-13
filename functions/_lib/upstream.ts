@@ -14,6 +14,7 @@ export const MIN_INTERVAL: Record<string, number> = {
   valhalla: 1000,        // FOSSGIS: max 1 request/second
   openrailrouting: 1000, // public demo instance: be gentle
   transitous: 1000,
+  'transitous-geocode': 500,
   photon: 500,
   nominatim: 1000,       // Nominatim policy: max 1 request/second
 };
@@ -67,7 +68,8 @@ export async function cachedFetch(env: Env, service: string, url: string, init: 
   try {
     res = await fetch(url, { ...init, headers: { 'user-agent': userAgent(env), accept: 'application/json', ...(init.headers ?? {}) } });
   } catch (e) {
-    throw new HttpError(502, `${service} is unreachable`);
+    console.error(`${service} fetch failed:`, (e as Error).message);
+    throw new HttpError(502, `${service} is unreachable (${(e as Error).message})`);
   }
   const body = await res.text();
   if (res.ok) {

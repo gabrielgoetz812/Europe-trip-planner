@@ -57,9 +57,10 @@ export function mountPlaceSearch(root: HTMLElement) {
     const my = ++seq;
     try {
       const res = await fetch(`/api/geocode/nominatim?q=${encodeURIComponent(q)}`);
-      const r = parse(await res.json());
-      if (my === seq) show(r, 'No matches');
-    } catch { if (my === seq) toast('Nominatim search failed', undefined, true); }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
+      if (my === seq) show(parse(data), 'No matches');
+    } catch (e) { if (my === seq) show([], `Search failed: ${(e as Error).message}`); }
   };
 
   // Photon typeahead: 300 ms debounce, at least 3 characters (cached by the Worker).
