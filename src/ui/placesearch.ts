@@ -11,7 +11,7 @@ const parse = (fc: any): Place[] => (fc?.features ?? []).map((f: any) => {
   const p = f.properties ?? {};
   const name = p.name ?? p.display_name?.split(',')[0] ?? 'Place';
   const detail = [p.street && p.housenumber ? `${p.street} ${p.housenumber}` : p.street, p.city && p.city !== name ? p.city : null, p.state, p.country].filter(Boolean).join(', ') || p.display_name || '';
-  return { name, detail, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: p.extent, kind: p.osm_value ?? p.type };
+  return { name, detail, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], extent: p.extent ?? (Array.isArray(f.bbox) ? [f.bbox[0], f.bbox[3], f.bbox[2], f.bbox[1]] : undefined), kind: p.osm_value ?? p.type };
 });
 
 const categoryFor = (kind?: string) =>
@@ -49,9 +49,14 @@ export function mountPlaceSearch(root: HTMLElement) {
     pin.togglePopup();
   };
 
-  const runPhoton = async (q: string) => {
+  // typeahead=true: a failed suggestion lookup is not an error; it points to Enter (the explicit search).
+  const runPhoton = async (q: string, typeahead = false) => {
     const my = ++seq;
-    try { const r = parse(await api.geocode(q)); if (my === seq) show(r, 'No matches'); } catch (e) { if (my === seq) show([], `Search failed: ${(e as Error).message}`); }
+    try { const r = parse(await api.geocode(q)); if (my === seq) show(r, typeahead ? 'No suggestions. Press Enter to search.' : 'No matches'); }
+    catch (e) {
+      console.warn('place suggestions failed:', (e as Error).message);
+      if (my === seq) show([], typeahead ? 'Suggestions unavailable. Press Enter to search.' : `Search failed: ${(e as Error).message}`);
+    }
   };
   const runNominatim = async (q: string) => {
     const my = ++seq;
@@ -68,7 +73,7 @@ export function mountPlaceSearch(root: HTMLElement) {
     clearTimeout(timer);
     const q = input.value.trim();
     if (q.length < 3) { show([]); return; }
-    timer = window.setTimeout(() => runPhoton(q), 300);
+    timer = window.setTimeout(() => runPhoton(q, true), 300);
   });
   // Enter = explicit search: Nominatim when enabled (never on keystrokes, per its policy), else Photon.
   input.addEventListener('keydown', (e) => {
@@ -80,6 +85,6 @@ export function mountPlaceSearch(root: HTMLElement) {
 
   root.replaceChildren(h('div', { class: 'place-row' }, input,
     h('button', { class: 'icon', title: 'Search', 'aria-label': 'Search', onclick: () => {
-      const q = input.value.trim(); if (q.length >= 2) (features.nominatim ? runNominatim : runPhoton)(q);
+      clearTimeout(timer); const q = input.value.trim(); if (q.length >= 2) (features.nominatim ? runNominatim : runPhoton)(q);
     } }, '🔎')), list);
 }
