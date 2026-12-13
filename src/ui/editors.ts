@@ -1,4 +1,5 @@
-import { h, modal, toast, toLocalInput, fromLocalInput, fmtDate, who, ago } from './dom';
+import { h, modal, toast, fmtDate, who, ago } from './dom';
+import { isValidZone, isoToZonedInput, zonedInputToISO, zoneOptions } from '../lib/tz';
 import { store } from '../store';
 import { MODES, MARKER_CATEGORIES, isEstimate, type Leg, type Marker, type Stay, type Mode, type LngLat } from '../lib/types';
 import { checkLeg, formatDistance, pointDistanceM } from '../lib/geo';
@@ -35,29 +36,33 @@ export function nearestMarkerName(p: LngLat, maxM = 3000): string {
  */
 export function legDetailFields(leg: Partial<Leg>, mode: Mode, flightDistanceM?: number): HTMLElement {
   const est = mode === 'flight' && flightDistanceM ? estimateFlightMinutes(flightDistanceM) : null;
-  const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
-  const dep = h('input', { type: 'datetime-local', name: 'depart_at', value: toLocalInput(leg.depart_at ?? null) });
-  const arr = h('input', { type: 'datetime-local', name: 'arrive_at', value: toLocalInput(leg.arrive_at ?? null) });
+  const tzFrom = h('input', { name: 'timezone_from', list: 'tz-list', value: leg.timezone_from ?? '', placeholder: 'e.g. America/Denver', autocomplete: 'off' });
+  const tzTo = h('input', { name: 'timezone_to', list: 'tz-list', value: leg.timezone_to ?? '', placeholder: 'e.g. Europe/Madrid', autocomplete: 'off' });
+  for (const i of [tzFrom, tzTo]) i.addEventListener('change', () => i.setCustomValidity(!i.value.trim() || isValidZone(i.value.trim()) ? '' : 'Unknown time zone. Pick one from the list, e.g. America/Denver.'));
+  // Times are wall-clock times at the place, in the zone next to them (your device's zone if blank).
+  const dep = h('input', { type: 'datetime-local', name: 'depart_at', value: isoToZonedInput(leg.depart_at ?? null, leg.timezone_from) });
+  const arr = h('input', { type: 'datetime-local', name: 'arrive_at', value: isoToZonedInput(leg.arrive_at ?? null, leg.timezone_to) });
   const fillArrival = () => {
     if (!est || !dep.value) return;
-    const d = new Date(dep.value);
-    d.setMinutes(d.getMinutes() + est);
-    arr.value = toLocalInput(d.toISOString());
+    const depIso = zonedInputToISO(dep.value, zoneOrNull(tzFrom.value));
+    if (!depIso) return;
+    arr.value = isoToZonedInput(new Date(Date.parse(depIso) + est * 60000).toISOString(), zoneOrNull(tzTo.value));
   };
   dep.addEventListener('change', () => { if (est && !arr.value) fillArrival(); });
   const isFlight = mode === 'flight';
   return h('div', { class: 'details' },
-    h('datalist', { id: 'tz-list' }, tzs.filter((t) => t.startsWith('Europe/') || t.startsWith('Atlantic/') || t === 'UTC').map((t) => h('option', { value: t }))),
+    h('datalist', { id: 'tz-list' }, zoneOptions().map((o) => h('option', { value: o.value, label: o.label }))),
     est ? h('div', { class: 'flight-est' },
       `Estimated direct flight time: ${fmtMinutes(est)} gate to gate`,
       h('button', { type: 'button', class: 'link', onclick: fillArrival }, 'Set arrival from departure'),
       h('div', { class: 'muted small' }, 'Rough guide: 40 min taxi/climb/descent plus great-circle distance at 800 km/h. Check the airline timetable.')) : null,
     h('div', { class: 'row' },
-      field('Depart (your local time)', dep),
-      field('Arrive', arr)),
+      field('Depart (local time there)', dep),
+      field('Departure time zone', tzFrom)),
     h('div', { class: 'row' },
-      field('Departure time zone', h('input', { name: 'timezone_from', list: 'tz-list', value: leg.timezone_from ?? '', placeholder: 'Europe/London' })),
-      field('Arrival time zone', h('input', { name: 'timezone_to', list: 'tz-list', value: leg.timezone_to ?? '', placeholder: 'Europe/Madrid' }))),
+      field('Arrive (local time there)', arr),
+      field('Arrival time zone', tzTo)),
+    h('div', { class: 'muted small', style: { margin: '-4px 0 8px' } }, `Type a city or region to filter the time zones (e.g. Denver, New_York, Madrid). Blank uses this device's zone (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`),
     h('div', { class: 'row' },
       field(isFlight ? 'Airline' : 'Operator', h('input', { name: 'operator', value: leg.operator ?? '' })),
       field(isFlight ? 'Flight number' : 'Service', h('input', { name: 'service_name', value: leg.service_name ?? '', placeholder: isFlight ? 'e.g. IB 3177' : '' }))),
@@ -68,11 +73,15 @@ export function legDetailFields(leg: Partial<Leg>, mode: Mode, flightDistanceM?:
     field(isFlight ? 'Notes (terminal, baggage, seats…)' : 'Notes', h('textarea', { name: 'notes', rows: 3 }, leg.notes ?? '')));
 }
 
+/** A valid IANA zone name, or null (blank or unknown: the device's zone is used). */
+const zoneOrNull = (v: string) => { const t = v.trim(); return t && isValidZone(t) ? t : null; };
+
 export function readLegDetails(form: HTMLElement): Partial<Leg> {
   const cost = val(form, 'cost_amount');
   return {
-    depart_at: fromLocalInput(val(form, 'depart_at')), arrive_at: fromLocalInput(val(form, 'arrive_at')),
-    timezone_from: nul(val(form, 'timezone_from')), timezone_to: nul(val(form, 'timezone_to')),
+    depart_at: zonedInputToISO(val(form, 'depart_at'), zoneOrNull(val(form, 'timezone_from'))),
+    arrive_at: zonedInputToISO(val(form, 'arrive_at'), zoneOrNull(val(form, 'timezone_to'))),
+    timezone_from: zoneOrNull(val(form, 'timezone_from')), timezone_to: zoneOrNull(val(form, 'timezone_to')),
     operator: nul(val(form, 'operator')), service_name: nul(val(form, 'service_name')), booking_ref: nul(val(form, 'booking_ref')),
     cost_amount: cost === '' ? null : Number(cost), cost_currency: nul(val(form, 'cost_currency').toUpperCase()), notes: nul(val(form, 'notes')),
   };

@@ -51,7 +51,7 @@ export const fmtDateTime = (iso: string | null, tz?: string | null) => {
   if (!iso) return '';
   const d = new Date(iso);
   try {
-    return d.toLocaleString(undefined, { timeZone: tz ?? undefined, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleString(undefined, { timeZone: tz ?? undefined, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(tz ? { timeZoneName: 'short' as const } : {}) });
   } catch { return d.toLocaleString(); }
 };
 export const fmtDate = (s: string | null) => (s ? new Date(s.length === 10 ? s + 'T12:00:00Z' : s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');

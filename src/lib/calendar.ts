@@ -9,7 +9,8 @@ export interface CalEvent {
   start: string;        // ISO datetime for legs; YYYY-MM-DD for stays/markers
   end: string;          // ISO datetime for legs; YYYY-MM-DD (inclusive) for stays/markers
   allDay: boolean;
-  tz?: string | null;
+  tz?: string | null;     // zone of `start`
+  tzEnd?: string | null;  // zone of `end` (arrival zone for legs)
   mode?: Leg['mode'];
   category?: Marker['category'];
 }
@@ -29,7 +30,7 @@ export function collectEvents(legs: Leg[], stays: Stay[], markers: Marker[]): Ca
   for (const l of legs) {
     if (l.deleted_at || !l.depart_at) continue;
     out.push({ kind: 'leg', id: l.id, refId: l.id, title: `${l.from_name || 'Start'} → ${l.to_name || 'End'}`, start: l.depart_at, end: l.arrive_at ?? l.depart_at,
-      allDay: false, tz: l.timezone_from, mode: l.mode });
+      allDay: false, tz: l.timezone_from, tzEnd: l.arrive_at ? l.timezone_to : l.timezone_from, mode: l.mode });
   }
   for (const s of stays) {
     if (s.deleted_at) continue;
@@ -49,7 +50,7 @@ export function collectEvents(legs: Leg[], stays: Stay[], markers: Marker[]): Ca
 export function eventsOnDay(events: CalEvent[], day: string): CalEvent[] {
   return events.filter((e) => {
     const s = e.allDay ? e.start : dayIn(e.start, e.tz);
-    const t = e.allDay ? e.end : dayIn(e.end, e.tz);
+    const t = e.allDay ? e.end : dayIn(e.end, e.tzEnd ?? e.tz);
     return s <= day && day <= t;
   }).sort((a, b) => Number(a.allDay) === Number(b.allDay) ? a.start.localeCompare(b.start) : a.allDay ? -1 : 1);
 }

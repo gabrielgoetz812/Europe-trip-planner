@@ -29,7 +29,7 @@ export function calendarPanel(rerender: () => void): HTMLElement {
   const overlaps = findOverlaps(events);
   const conflict = new Set(overlaps.flatMap((o) => [o.a.id, o.b?.id].filter(Boolean) as string[]));
   const gaps = uncoveredNights(events);
-  const days = events.flatMap((e) => [e.allDay ? e.start : dayIn(e.start, e.tz), e.allDay ? e.end : dayIn(e.end, e.tz)]).sort();
+  const days = events.flatMap((e) => [e.allDay ? e.start : dayIn(e.start, e.tz), e.allDay ? e.end : dayIn(e.end, e.tzEnd ?? e.tz)]).sort();
   const first = days[0] ?? store.trip?.start_date ?? new Date().toISOString().slice(0, 10);
   const last = days[days.length - 1] ?? first;
   if (!state.month) state.month = first.slice(0, 7);
