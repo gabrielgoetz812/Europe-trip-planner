@@ -37,6 +37,7 @@ export async function initMap(container: HTMLElement, basemap: keyof typeof BASE
   map = new maplibregl.Map({
     container, style, center: [8, 48], zoom: 4, attributionControl: false, hash: true,
   });
+  (window as any).__etpMap = map; // for browser tests and console debugging
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="#" data-open-credits>Credits</a>' }), 'bottom-right');
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: store.units === 'km' ? 'metric' : 'imperial' }), 'bottom-left');
@@ -92,13 +93,18 @@ export function renderData() {
   for (const m of store.markers) {
     seen.add(m.id);
     let mk = htmlMarkers.get(m.id);
-    const el = mk?.getElement() ?? document.createElement('button');
-    el.className = 'map-marker' + (sel?.kind === 'marker' && sel.id === m.id ? ' selected' : '');
+    // The root element belongs to MapLibre, which writes its inline transform every frame: no CSS
+    // transform, transition or animation may touch it. All visuals live in the inner .pin element.
+    const el = mk?.getElement() ?? document.createElement('div');
+    // classList, not className: MapLibre adds its own classes (maplibregl-marker, position:absolute)
+    // to this element, and overwriting them drops the pin out of absolute positioning.
+    el.classList.add('map-marker');
+    el.classList.toggle('selected', sel?.kind === 'marker' && sel.id === m.id);
     el.style.setProperty('--c', m.color || '#333');
-    const icon = document.createElement('span');
-    icon.textContent = m.icon || CATEGORY_ICONS[m.category] || '📍';
-    el.replaceChildren(icon);
+    el.replaceChildren(pinGraphic(m.icon || CATEGORY_ICONS[m.category] || '📍'));
     el.title = m.name;
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
     el.setAttribute('aria-label', m.name);
     if (!mk) {
       el.addEventListener('click', (ev) => {
@@ -108,11 +114,25 @@ export function renderData() {
         if (picking && cur) return picking({ point: [cur.lng, cur.lat], markerName: cur.name });
         store.select({ kind: 'marker', id: m.id });
       });
+      el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); el.click(); } });
+      // The pin's tip is the bottom-centre of the element, so anchor 'bottom' needs no offset.
       mk = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map);
       htmlMarkers.set(m.id, mk);
     } else mk.setLngLat([m.lng, m.lat]);
   }
   for (const [id, mk] of htmlMarkers) if (!seen.has(id)) { mk.remove(); htmlMarkers.delete(id); }
+}
+
+/** Teardrop pin, 32x42, tip exactly at the bottom centre, with the icon in the round head. */
+function pinGraphic(icon: string): HTMLElement {
+  const pin = document.createElement('div');
+  pin.className = 'pin';
+  pin.innerHTML = '<svg viewBox="0 0 32 42" width="32" height="42" aria-hidden="true">'
+    + '<path d="M16 41C16 41 2 25.5 2 16A14 14 0 0 1 30 16C30 25.5 16 41 16 41Z" fill="var(--c)" stroke="#fff" stroke-width="2"/></svg>';
+  const span = document.createElement('span');
+  span.textContent = icon;
+  pin.append(span);
+  return pin;
 }
 
 // ---------- Overlays ----------

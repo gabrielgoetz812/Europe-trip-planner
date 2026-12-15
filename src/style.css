@@ -74,10 +74,17 @@ body.collapsed #toolbar { left: 64px; }
 #toast button.link { color: #fff; }
 
 /* ---------- Map markers ---------- */
-.map-marker { min-height: 0; width: 34px; height: 34px; padding: 0; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff;
-  background: var(--c, #333); box-shadow: 0 1px 4px #0006; display: grid; place-items: center; font-size: 16px; line-height: 1; }
-.map-marker > span { transform: rotate(45deg); }
-.map-marker.selected { outline: 3px solid #ffbf00; }
+/* The .map-marker root is positioned by MapLibre (inline transform every frame): never give it a
+   transform, transition or animation. Visual effects go on the inner .pin only. */
+.map-marker { width: 32px; height: 42px; cursor: pointer; }
+.maplibregl-marker.map-marker { transition: none; animation: none; } /* also drops MapLibre's own opacity fade on the root */
+.map-marker .pin { position: relative; width: 32px; height: 42px; transform-origin: 50% 100%; transition: transform .12s ease;
+  filter: drop-shadow(0 1px 2px #0006); }
+.map-marker .pin svg { display: block; }
+.map-marker .pin span { position: absolute; left: 0; top: 2px; width: 32px; height: 28px; display: grid; place-items: center; font-size: 15px; line-height: 1; pointer-events: none; }
+.map-marker:hover .pin, .map-marker:focus-visible .pin { transform: scale(1.12); }
+.map-marker.selected .pin path { stroke: #ffbf00; stroke-width: 3; }
+.map-marker:focus-visible { outline: none; }
 
 /* ---------- Panels ---------- */
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
